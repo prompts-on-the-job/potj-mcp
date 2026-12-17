@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.0](https://github.com/simplonbv/potj-mcp/compare/v1.5.0...v1.6.0) (2026-12-17)
+
+
+### Features
+
+* count prompt_get calls per prompt in Redis ([#39](https://github.com/simplonbv/potj-mcp/issues/39)) ([f561a19](https://github.com/simplonbv/potj-mcp/commit/f561a192d9e396df1a9be1095f09f89f5c2b5136))
+* log the client and tool of every request ([#36](https://github.com/simplonbv/potj-mcp/issues/36)) ([cfc9a8d](https://github.com/simplonbv/potj-mcp/commit/cfc9a8dba9993a10706c8d021d93d3bbc2ce735e))
+
 ## [1.5.0](https://github.com/simplonbv/potj-mcp/compare/v1.4.0...v1.5.0) (2026-12-10)
 
 
