@@ -11,6 +11,7 @@ import (
 	"github.com/pashagolub/pgxmock/v6"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"promptsonthejob.nl/mcp/internal/accesses"
 	"promptsonthejob.nl/mcp/internal/auth"
 	"promptsonthejob.nl/mcp/internal/embeddings"
 	"promptsonthejob.nl/mcp/internal/mcpserver/tools"
@@ -56,7 +57,7 @@ func TestPromptSearchEmbedding(t *testing.T) {
 			if tc.embedder != nil {
 				e = tc.embedder
 			}
-			handler := tools.NewTools(slog.New(slog.NewTextHandler(&logged, nil)), model.NewPostgresPromptRepository(mock), e, "https://www.example.com")
+			handler := tools.NewTools(slog.New(slog.NewTextHandler(&logged, nil)), model.NewPostgresPromptRepository(mock), e, accesses.NopCounter{}, "https://www.example.com")
 			ctx := auth.WithStdioOrganization(auth.WithStdioScopes(context.Background()), "leiden")
 			_, output, err := handler.PromptSearch(ctx, &mcp.CallToolRequest{}, tools.PromptSearchInput{Query: tc.query})
 			require.NoError(t, err)

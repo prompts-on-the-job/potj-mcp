@@ -5,21 +5,23 @@ import (
 	"net/http"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"promptsonthejob.nl/mcp/internal/accesses"
 	"promptsonthejob.nl/mcp/internal/embeddings"
 	"promptsonthejob.nl/mcp/internal/mcpserver/tools"
 	"promptsonthejob.nl/mcp/internal/model"
 )
 
 // NewMCPServer creates the server with all its tools. Without an embedder (nil)
-// a search only looks at the words of a query. webURL is the base URL of the
-// web platform, for links to prompts.
-func NewMCPServer(logger *slog.Logger, promptRepository model.PromptRepository, embedder embeddings.Embedder, webURL string) *mcp.Server {
+// a search only looks at the words of a query. counter counts the prompts
+// prompt_get returns; accesses.NopCounter counts nothing. webURL is the base URL of the web platform, for
+// links to prompts.
+func NewMCPServer(logger *slog.Logger, promptRepository model.PromptRepository, embedder embeddings.Embedder, counter accesses.Counter, webURL string) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "promptsonthejob_mcp", Version: "v1.0.0"}, &mcp.ServerOptions{
 		// The tools never change. Without listChanged clients do not keep a
 		// subscriptions/listen stream open, which would delay a shutdown.
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
-	tools := tools.NewTools(logger, promptRepository, embedder, webURL)
+	tools := tools.NewTools(logger, promptRepository, embedder, counter, webURL)
 	tools.Register(server)
 	server.AddReceivingMiddleware(metricsMiddleware())
 	return server

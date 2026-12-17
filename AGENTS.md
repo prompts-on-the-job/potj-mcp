@@ -31,7 +31,8 @@ newline).
 
 - `main.go`: `urfave/cli/v3` entrypoint configuring `DSN`, `AUDIENCE`,
   `ISSUER`, `URL`, `TRANSPORT` (`stdio` | `sse`), `PORT`, `ORGANIZATION` (stdio
-  only), `PROMPTS_EMBEDDING_URL` (optional) and `METRICS_PORT` (default 9464,
+  only), `PROMPTS_EMBEDDING_URL` (optional), `REDIS_URL` (optional, see
+  [Accesses](#accesses)) and `METRICS_PORT` (default 9464,
   `0` is off, not used by stdio) and `WEB_URL` (the web platform, for the
   `link` of `prompt_get`). Logs go to stderr: stdout is
   the MCP stream of the stdio transport. They are JSON when stderr is not a
@@ -58,6 +59,8 @@ newline).
   `prompt.go` documents the tables and the visibility rule.
 - `internal/embeddings/`: client for the Text Embeddings Inference server that
   makes the embedding of a query, and the constants of the embedding model.
+- `internal/accesses/`: counts the prompts fetched with `prompt_get` in
+  Redis. See [Accesses](#accesses).
 - `internal/health/`: `Liveness` and `Readiness` probe handlers.
 - `internal/metrics/`: OpenTelemetry meter provider and the handler for
   `/metrics`. See [Metrics](#metrics).
@@ -145,6 +148,22 @@ With stdio no metrics are collected.
 - Check metrics in tests with `internal/metrics/metricstest`.
 - The Go runtime metrics have OpenTelemetry names, such as
   `go_goroutine_count`.
+
+## Accesses
+
+`prompt_get` counts each prompt it returns: it adds one to the field of the
+prompt id in the Redis hash `mcp_prompt_access` (`accesses.Key`). The
+`sync_mcp_accesses` cron job of kik-prompts adds those counts to
+`prompts_prompt.mcp_accesses` and takes them off the hash; the key is shared
+with it. One id sequence spans the central and hub tables, so the id is enough.
+
+- Only a prompt that was found counts; a search result does not.
+- Without `REDIS_URL` the server uses `accesses.NopCounter`, which counts
+  nothing. Redis does not have to be up at
+  startup and is not part of `/readyz`; a failed count is logged and the call
+  still succeeds.
+- The tool stays `readOnly()`: the count changes nothing a client can see.
+- Never put a prompt id in a metric attribute: the count is in Redis instead.
 
 ## Tenancy and data
 
