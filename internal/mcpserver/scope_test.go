@@ -18,6 +18,7 @@ import (
 	"github.com/lestrrat-go/jwx/v2/jwt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	"promptsonthejob.nl/mcp/internal/accesses"
 	"promptsonthejob.nl/mcp/internal/auth"
 	"promptsonthejob.nl/mcp/internal/mcpserver"
 	"promptsonthejob.nl/mcp/internal/model"
@@ -78,7 +79,7 @@ func newTestHTTP(t *testing.T) *testHTTP {
 	t.Cleanup(cancel)
 	validator, err := auth.NewValidator(ctx, issuer.URL, issuer.URL, "gallery")
 	require.NoError(t, err)
-	server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, webURL)
+	server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, accesses.NopCounter{}, webURL)
 	return &testHTTP{
 		handler: validator.Protect("https://example.com/.well-known/oauth-protected-resource",
 			mcpserver.NewHTTPHandler(server)),
@@ -269,7 +270,7 @@ func TestLocalToolScopes(t *testing.T) {
 		if grant {
 			serverCtx = auth.WithStdioOrganization(auth.WithStdioScopes(ctx), "leiden")
 		}
-		server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, webURL)
+		server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, accesses.NopCounter{}, webURL)
 		serverTransport, clientTransport := mcp.NewInMemoryTransports()
 		serverSession, err := server.Connect(serverCtx, serverTransport, nil)
 		require.NoError(t, err)

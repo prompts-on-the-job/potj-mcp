@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"promptsonthejob.nl/mcp/internal/accesses"
 	"promptsonthejob.nl/mcp/internal/embeddings"
 	"promptsonthejob.nl/mcp/internal/model"
 )
@@ -16,17 +17,19 @@ type Tools struct {
 	promptRepository model.PromptRepository
 	// embedder is nil if there is no embedding server.
 	embedder embeddings.Embedder
+	counter  accesses.Counter
 	// webURL is the base URL of the web platform, without a trailing slash.
 	webURL string
 }
 
 // NewTools creates the tools. webURL is the base URL of the web platform, used
-// for links to prompts.
-func NewTools(logger *slog.Logger, promptRepository model.PromptRepository, embedder embeddings.Embedder, webURL string) *Tools {
+// for links to prompts. counter counts the prompts prompt_get returns.
+func NewTools(logger *slog.Logger, promptRepository model.PromptRepository, embedder embeddings.Embedder, counter accesses.Counter, webURL string) *Tools {
 	return &Tools{
 		logger,
 		promptRepository,
 		embedder,
+		counter,
 		strings.TrimSuffix(webURL, "/"),
 	}
 }

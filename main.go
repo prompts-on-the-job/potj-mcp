@@ -19,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel"
+	"promptsonthejob.nl/mcp/internal/accesses"
 	"promptsonthejob.nl/mcp/internal/auth"
 	"promptsonthejob.nl/mcp/internal/embeddings"
 	"promptsonthejob.nl/mcp/internal/health"
@@ -140,6 +141,14 @@ func main() {
 					return isHttpUrl(ctx, c, s)
 				},
 			},
+			&cli.StringFlag{
+				Name:    "redis-url",
+				Usage:   "URL of the Redis that counts the prompts fetched with prompt_get; without one nothing is counted",
+				Sources: cli.EnvVars("REDIS_URL"),
+				Config: cli.StringConfig{
+					TrimSpace: true,
+				},
+			},
 			&cli.Uint32Flag{
 				Name:    "port",
 				Aliases: []string{"p"},
@@ -175,6 +184,20 @@ func newEmbedder(cmd *cli.Command) embeddings.Embedder {
 	return nil
 }
 
+// newCounter returns a NopCounter if no Redis is configured, and a function
+// that closes the counter.
+func newCounter(cmd *cli.Command) (accesses.Counter, func(), error) {
+	url := cmd.String("redis-url")
+	if url == "" {
+		return accesses.NopCounter{}, func() {}, nil
+	}
+	counter, err := accesses.NewRedisCounter(url)
+	if err != nil {
+		return nil, nil, err
+	}
+	return counter, func() { _ = counter.Close() }, nil
+}
+
 // runStdio serves one trusted local client. It has no token, so it gets all
 // scopes and the organization from the --organization flag.
 func runStdio(ctx context.Context, cmd *cli.Command, logger *slog.Logger) error {
@@ -187,7 +210,12 @@ func runStdio(ctx context.Context, cmd *cli.Command, logger *slog.Logger) error 
 		return fmt.Errorf("can not connect to database: %w", err)
 	}
 	defer pool.Close()
-	server := mcpserver.NewMCPServer(logger, model.NewPostgresPromptRepository(pool), newEmbedder(cmd), cmd.String("web-url"))
+	counter, closeCounter, err := newCounter(cmd)
+	if err != nil {
+		return err
+	}
+	defer closeCounter()
+	server := mcpserver.NewMCPServer(logger, model.NewPostgresPromptRepository(pool), newEmbedder(cmd), counter, cmd.String("web-url"))
 	ctx = auth.WithStdioOrganization(auth.WithStdioScopes(ctx), organization)
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
@@ -228,7 +256,12 @@ func runHTTP(ctx context.Context, cmd *cli.Command, logger *slog.Logger) error {
 		logger.Warn("database not reachable at startup", "error", err)
 	}
 	cancel()
-	server := mcpserver.NewMCPServer(logger, model.NewPostgresPromptRepository(pool), newEmbedder(cmd), cmd.String("web-url"))
+	counter, closeCounter, err := newCounter(cmd)
+	if err != nil {
+		return err
+	}
+	defer closeCounter()
+	server := mcpserver.NewMCPServer(logger, model.NewPostgresPromptRepository(pool), newEmbedder(cmd), counter, cmd.String("web-url"))
 
 	issuer := cmd.String("issuer")
 	baseUrl := cmd.String("url")

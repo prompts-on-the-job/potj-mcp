@@ -42,6 +42,11 @@ func (t *Tools) PromptGet(ctx context.Context, req *mcp.CallToolRequest, input P
 		t.logger.ErrorContext(ctx, "can not get prompt", "organization", organization, "id", input.Id, "error", err)
 		return nil, nil, errors.New("can not get prompt")
 	}
+	go func(ctx context.Context, id int) {
+		if err := t.counter.Count(ctx, id); err != nil {
+			t.logger.WarnContext(ctx, "can not count access of prompt", "id", id, "error", err)
+		}
+	}(context.WithoutCancel(ctx), prompt.ID)
 	output := PromptGetOutput{
 		ID:           prompt.ID,
 		Title:        prompt.Title,
