@@ -185,13 +185,13 @@ func newEmbedder(cmd *cli.Command) embeddings.Embedder {
 }
 
 // newCounter returns a NopCounter if no Redis is configured, and a function
-// that closes the counter.
-func newCounter(cmd *cli.Command) (accesses.Counter, func(), error) {
+// that closes the counter: it waits for the counts still in progress.
+func newCounter(cmd *cli.Command, logger *slog.Logger) (accesses.Counter, func(), error) {
 	url := cmd.String("redis-url")
 	if url == "" {
 		return accesses.NopCounter{}, func() {}, nil
 	}
-	counter, err := accesses.NewRedisCounter(url)
+	counter, err := accesses.NewRedisCounter(logger, url)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -210,7 +210,7 @@ func runStdio(ctx context.Context, cmd *cli.Command, logger *slog.Logger) error 
 		return fmt.Errorf("can not connect to database: %w", err)
 	}
 	defer pool.Close()
-	counter, closeCounter, err := newCounter(cmd)
+	counter, closeCounter, err := newCounter(cmd, logger)
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func runHTTP(ctx context.Context, cmd *cli.Command, logger *slog.Logger) error {
 		logger.Warn("database not reachable at startup", "error", err)
 	}
 	cancel()
-	counter, closeCounter, err := newCounter(cmd)
+	counter, closeCounter, err := newCounter(cmd, logger)
 	if err != nil {
 		return err
 	}

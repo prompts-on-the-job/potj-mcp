@@ -160,8 +160,11 @@ with it. One id sequence spans the central and hub tables, so the id is enough.
 - Only a prompt that was found counts; a search result does not.
 - Without `REDIS_URL` the server uses `accesses.NopCounter`, which counts
   nothing. Redis does not have to be up at
-  startup and is not part of `/readyz`; a failed count is logged and the call
-  still succeeds.
+  startup and is not part of `/readyz`.
+- Counting is asynchronous: `prompt_get` does not wait for Redis. A count
+  runs in the background for at most 500 ms, also after the request ended; a
+  failed one is logged by the counter. Shutdown waits for the counts in
+  progress (`RedisCounter.Close`).
 - The tool stays `readOnly()`: the count changes nothing a client can see.
 - Never put a prompt id in a metric attribute: the count is in Redis instead.
 
