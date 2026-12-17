@@ -1,8 +1,12 @@
 package mcpserver_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"log/slog"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,34 +51,89 @@ func (r countingRepository) GetPromptByID(ctx context.Context, organization stri
 	return r.promptRepository.GetPromptByID(ctx, organization, id)
 }
 
-type counter struct{ counts map[int]int }
-
-func (c *counter) Count(_ context.Context, id int) {
-	c.counts[id]++
+// counter records the counts. Each Count waits for release, and then reports
+// on done; it fails with err.
+type counter struct {
+	mu      sync.Mutex
+	counts  map[int]int
+	err     error
+	release chan struct{}
+	done    chan struct{}
 }
 
-// Every prompt that is found counts once; a missing one does not count.
-func TestPromptGetCounts(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	c := &counter{counts: map[int]int{}}
-	server := mcpserver.NewMCPServer(slog.Default(), countingRepository{}, nil, c, webURL)
-	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	serverCtx := auth.WithStdioOrganization(auth.WithStdioScopes(ctx), "den-haag")
-	serverSession, err := server.Connect(serverCtx, serverTransport, nil)
-	require.NoError(t, err)
-	defer func() { _ = serverSession.Close() }()
-	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	clientSession, err := client.Connect(ctx, clientTransport, nil)
-	require.NoError(t, err)
-	defer func() { _ = clientSession.Close() }()
+func newCounter(err error) *counter {
+	return &counter{counts: map[int]int{}, err: err, release: make(chan struct{}), done: make(chan struct{})}
+}
 
-	for _, id := range []int{42, 42, 7, 404} {
-		result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "prompt_get", Arguments: map[string]any{"id": id}})
+func (c *counter) Count(ctx context.Context, id int) error {
+	<-c.release
+	c.mu.Lock()
+	c.counts[id]++
+	c.mu.Unlock()
+	c.done <- struct{}{}
+	// The call has ended: the count must not have been cancelled with it.
+	return errors.Join(ctx.Err(), c.err)
+}
+
+// Every prompt that is found counts once, without the call waiting for it; a
+// missing one does not count, and a failed count is logged.
+func TestPromptGetCounts(t *testing.T) {
+	for _, countErr := range []error{nil, errors.New("redis down")} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var logged syncBuffer
+		c := newCounter(countErr)
+		server := mcpserver.NewMCPServer(slog.New(slog.NewTextHandler(&logged, nil)), countingRepository{}, nil, c, webURL)
+		serverTransport, clientTransport := mcp.NewInMemoryTransports()
+		serverCtx := auth.WithStdioOrganization(auth.WithStdioScopes(ctx), "den-haag")
+		serverSession, err := server.Connect(serverCtx, serverTransport, nil)
 		require.NoError(t, err)
-		require.Equal(t, id == 404, result.IsError)
+		client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+		clientSession, err := client.Connect(ctx, clientTransport, nil)
+		require.NoError(t, err)
+
+		ids := []int{42, 42, 7, 404}
+		for _, id := range ids {
+			// Returns while the count is still blocked.
+			result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "prompt_get", Arguments: map[string]any{"id": id}})
+			require.NoError(t, err)
+			require.Equal(t, id == 404, result.IsError)
+		}
+		_, err = clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "prompt_search", Arguments: map[string]any{"query": ""}})
+		require.NoError(t, err)
+		close(c.release)
+		for range 3 {
+			<-c.done
+		}
+		c.mu.Lock()
+		require.Equal(t, map[int]int{42: 2, 7: 1}, c.counts)
+		c.mu.Unlock()
+		if countErr == nil {
+			require.NotContains(t, logged.String(), "can not count")
+		} else {
+			require.Eventually(t, func() bool {
+				return strings.Count(logged.String(), "can not count access of prompt") == 3
+			}, time.Second, 10*time.Millisecond)
+		}
+		_ = clientSession.Close()
+		_ = serverSession.Close()
 	}
-	_, err = clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "prompt_search", Arguments: map[string]any{"query": ""}})
-	require.NoError(t, err)
-	require.Equal(t, map[int]int{42: 2, 7: 1}, c.counts)
+}
+
+// syncBuffer is a bytes.Buffer the goroutines of the counts can write to.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

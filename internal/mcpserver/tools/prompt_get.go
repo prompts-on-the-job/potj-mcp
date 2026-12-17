@@ -42,8 +42,14 @@ func (t *Tools) PromptGet(ctx context.Context, req *mcp.CallToolRequest, input P
 		t.logger.ErrorContext(ctx, "can not get prompt", "organization", organization, "id", input.Id, "error", err)
 		return nil, nil, errors.New("can not get prompt")
 	}
-	// Only a prompt that was found counts. The call does not wait for it.
-	t.counter.Count(ctx, prompt.ID)
+	// Only a prompt that was found counts. The caller does not wait for it: the
+	// count runs on after the call, so it keeps the values of ctx (for the
+	// log) but not its cancellation.
+	go func(ctx context.Context, id int) {
+		if err := t.counter.Count(ctx, id); err != nil {
+			t.logger.WarnContext(ctx, "can not count access of prompt", "id", id, "error", err)
+		}
+	}(context.WithoutCancel(ctx), prompt.ID)
 	output := PromptGetOutput{
 		ID:           prompt.ID,
 		Title:        prompt.Title,
