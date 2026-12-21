@@ -33,8 +33,10 @@ newline).
   `ISSUER`, `URL`, `TRANSPORT` (`stdio` | `sse`), `PORT`, `ORGANIZATION` (stdio
   only), `PROMPTS_EMBEDDING_URL` (optional), `REDIS_URL` (optional, see
   [Accesses](#accesses)) and `METRICS_PORT` (default 9464,
-  `0` is off, not used by stdio) and `WEB_URL` (the web platform, for the
-  `link` of `prompt_get`). Logs go to stderr: stdout is
+  `0` is off, not used by stdio), `WEB_URL` (the web platform, for the
+  `link` of `prompt_get` and `prompt_create`) and `WEB_API_URL` (optional,
+  default `WEB_URL`: where `prompt_create` sends prompts, see
+  [Creating prompts](#creating-prompts)). Logs go to stderr: stdout is
   the MCP stream of the stdio transport. They are JSON when stderr is not a
   terminal, else colored text (`tint`); log with `slog`, never `log`. See
   [Logging](#logging).
@@ -60,6 +62,10 @@ newline).
   `prompt.go` documents the tables and the visibility rule.
 - `internal/embeddings/`: client for the Text Embeddings Inference server that
   makes the embedding of a query, and the constants of the embedding model.
+- `internal/web/`: client of the API of the web platform, which makes prompts
+  for the user of a token. See [Creating prompts](#creating-prompts).
+- `internal/secret/`: `secret.String` holds a token. Printing, logging or
+  marshalling it gives `[REDACTED]`; only `Expose()` returns the value.
 - `internal/accesses/`: counts the prompts fetched with `prompt_get` in
   Redis. See [Accesses](#accesses).
 - `internal/health/`: `Liveness` and `Readiness` probe handlers.
@@ -71,16 +77,16 @@ newline).
   registers tools via `tools.NewTools(...).Register(...)`.
   `NewHTTPHandler` serves it over Streamable HTTP.
 - `internal/mcpserver/tools/`: MCP tool structs and handlers (`prompt_search`,
-  `prompt_get`, `category_list`, `tag_list`). Input/output schemas are derived
-  from `json` and `jsonschema` struct tags via `mcp.AddTool`; fields without
-  `omitempty` are required. Handlers check the scope, then resolve the
-  organization with `auth.Organization`. Database errors are logged and
-  returned as a generic message. The `link` of `prompt_get` is
-  `<WEB_URL>/<slug>/apps/prompts/prompt/<id>/`, the prompt's page in
-  kik-prompts, in the hub of the organization of the request.
-  Every tool is annotated with `readOnly()`: Kik-OS only offers read-only
-  tools to its model unless the server allows actions. A tool that changes
-  something must not use it.
+  `prompt_get`, `category_list`, `tag_list`, `prompt_create`). Input/output
+  schemas are derived from `json` and `jsonschema` struct tags via
+  `mcp.AddTool`; fields without `omitempty` are required. Handlers check the
+  scope, then resolve the organization with `auth.Organization`. Database
+  errors are logged and returned as a generic message. The `link` of
+  `prompt_get` is `<WEB_URL>/<slug>/apps/prompts/prompt/<id>/`, the prompt's
+  page in kik-prompts, in the hub of the organization of the request.
+  Every tool that only reads is annotated with `readOnly()`: Kik-OS only
+  offers read-only tools to its model unless the server allows actions. A tool
+  that changes something must not use it: `prompt_create` has `creates()`.
 - `internal/auth/`:
   - `discovery.go`: `DiscoverJWKSURL` reads the JWKS URL from the metadata of
     `ISSUER`.
@@ -92,11 +98,14 @@ newline).
     schema name fits PostgreSQL's 63 byte limit). `Organization` returns the
     slug of the current request (token for HTTP, `WithStdioOrganization` for
     stdio).
-  - `middleware.go`: `NewTokenVerifier` stores the resolved slug in
-    `TokenInfo.Extra`; `Protect` requires a valid bearer token (401) and a
-    usable organization (403).
-  - `scope.go`: Tool handlers check scopes on each call. Trusted stdio starts
-    with all supported scopes.
+  - `middleware.go`: `NewTokenVerifier` stores the resolved slug and the token
+    itself, as a `secret.String`, in `TokenInfo.Extra`; `BearerToken` returns
+    the token. `Protect` requires a valid bearer token (401) and a usable
+    organization (403).
+  - `scope.go`: Tool handlers check scopes on each call: `prompt:read` to read,
+    `prompt:write` for `prompt_create`. The protected resource metadata
+    advertises both (`AllScopes`). Trusted stdio starts with `prompt:read`
+    only.
 
 ## Search
 
@@ -128,6 +137,33 @@ of every prompt is `user`. `promptSearchSchema` sets the valid values and
 the default of `type`. The `#tag` and `n:author` searches of the gallery
 are not supported.
 
+## Creating prompts
+
+`prompt_create` does not make a prompt itself: it sends the text and the
+optional title to `POST <WEB_API_URL>/api/prompts/` of kik-prompts
+(`prompts/api.py`) with the user's own bearer token. The web platform makes
+the title, summary, tags and category with a model, as when the prompt is
+saved on the website, so do not copy that logic here. It keeps the prompt as a
+private draft of the user, with `created_via = "mcp"`; the user reviews and
+shares it on the website, at the `link`.
+
+- It needs the `prompt:write` scope, and the token must also be meant for the
+  web platform (its audience).
+- Stdio has no user token, so it does not offer `prompt_create`: `Register`
+  only adds it if the `Tools` has a web client, and `runStdio` passes none.
+  The handler also refuses a call without a token.
+- The web platform takes a while (several model calls): the client waits at
+  most 90 seconds and does not follow redirects.
+- The tool checks the limits of the web platform itself (`web.MaxBody`,
+  `web.MaxTitle`), so it fails fast; keep them in step with `prompts/api.py`.
+- `web.Error` is a refusal the user can act on (400, 401, 403, 404 when the
+  endpoint or the app is off, 422 for personal data); its message goes to the
+  client. For 400, 403 and 422 that is the `message` of the web platform,
+  which is written for the user; 404 is an HTML page. Other errors are logged
+  and returned as a generic message.
+- Call `Expose()` of the token only where the request sets the
+  `Authorization` header. Never put it in a log message or an error.
+
 ## Logging
 
 Every message about a request has its `ip`, `user_agent` and `organization`, as
@@ -135,7 +171,10 @@ far as they are known. `logging.NewHandler` takes them from the context:
 
 - Log with the `*Context` functions of `slog`, and do not add these yourself.
 - Each tool call is logged with the name of the `tool`. Never log its arguments
-  or a query: those can contain personal data.
+  or a query: those can contain personal data. That includes the `body` and
+  `title` of `prompt_create`, and an answer of the web platform.
+- Never log a token. Keep it in a `secret.String`, which logs as
+  `[REDACTED]`.
 - `ip` is the last address in `X-Forwarded-For` that is not internal, so a
   client can not make one up. A proxy with a public address is taken for the
   client.
@@ -160,6 +199,11 @@ With stdio no metrics are collected.
 - Add a new tool to `tools.Exists`, or it is measured as `_OTHER`.
 - `gen_ai.client.operation.duration`: latency and outcome per request to the
   embedding server. With an `error.type` that search only looked at words.
+- `http.client.request.duration`: latency and outcome per request to the web
+  platform (`prompt_create`), with `http.response.status_code` and, for a
+  refusal or failure, `error.type` (the status code, `timeout`, `canceled` or
+  `_OTHER`). Making a prompt asks a model, so its buckets go up to the 90 s
+  timeout.
 - Check metrics in tests with `internal/metrics/metricstest`.
 - The Go runtime metrics have OpenTelemetry names, such as
   `go_goroutine_count`.

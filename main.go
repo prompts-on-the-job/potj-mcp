@@ -27,6 +27,7 @@ import (
 	"promptsonthejob.nl/mcp/internal/mcpserver"
 	"promptsonthejob.nl/mcp/internal/metrics"
 	"promptsonthejob.nl/mcp/internal/model"
+	"promptsonthejob.nl/mcp/internal/web"
 )
 
 const wellKnownProtectedResourcePath = "/.well-known/oauth-protected-resource"
@@ -103,6 +104,20 @@ func main() {
 				Value:   "https://www.promptsonthejob.nl/",
 				Sources: cli.EnvVars("WEB_URL"),
 				Action:  isHttpUrl,
+			},
+			&cli.StringFlag{
+				Name:    "web-api-url",
+				Usage:   "Base URL of the API of the web platform, which prompt_create uses (default: --web-url)",
+				Sources: cli.EnvVars("WEB_API_URL"),
+				Config: cli.StringConfig{
+					TrimSpace: true,
+				},
+				Action: func(ctx context.Context, c *cli.Command, s string) error {
+					if s == "" {
+						return nil
+					}
+					return isHttpUrl(ctx, c, s)
+				},
 			},
 			&cli.StringFlag{
 				Name:    "transport",
@@ -185,6 +200,15 @@ func newEmbedder(cmd *cli.Command) embeddings.Embedder {
 	return nil
 }
 
+// newWebClient uses --web-api-url, or else --web-url.
+func newWebClient(cmd *cli.Command) *web.Client {
+	url := cmd.String("web-api-url")
+	if url == "" {
+		url = cmd.String("web-url")
+	}
+	return web.NewClient(url)
+}
+
 // newCounter returns a NopCounter if no Redis is configured, and a function
 // that closes the counter.
 func newCounter(cmd *cli.Command) (accesses.Counter, func(), error) {
@@ -199,8 +223,9 @@ func newCounter(cmd *cli.Command) (accesses.Counter, func(), error) {
 	return counter, func() { _ = counter.Close() }, nil
 }
 
-// runStdio serves one trusted local client. It has no token, so it gets all
-// scopes and the organization from the --organization flag.
+// runStdio serves one trusted local client. It has no token, so it gets the
+// read-only scopes and the organization from the --organization flag, and no
+// prompt_create, which needs the token of a user.
 func runStdio(ctx context.Context, cmd *cli.Command, logger *slog.Logger) error {
 	organization := cmd.String("organization")
 	if !auth.ValidOrganization(organization) {
@@ -216,7 +241,7 @@ func runStdio(ctx context.Context, cmd *cli.Command, logger *slog.Logger) error 
 		return err
 	}
 	defer closeCounter()
-	server := mcpserver.NewMCPServer(logger, model.NewPostgresPromptRepository(pool), newEmbedder(cmd), counter, cmd.String("web-url"))
+	server := mcpserver.NewMCPServer(logger, model.NewPostgresPromptRepository(pool), newEmbedder(cmd), counter, cmd.String("web-url"), nil)
 	ctx = auth.WithStdioOrganization(auth.WithStdioScopes(ctx), organization)
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
@@ -262,7 +287,7 @@ func runHTTP(ctx context.Context, cmd *cli.Command, logger *slog.Logger) error {
 		return err
 	}
 	defer closeCounter()
-	server := mcpserver.NewMCPServer(logger, model.NewPostgresPromptRepository(pool), newEmbedder(cmd), counter, cmd.String("web-url"))
+	server := mcpserver.NewMCPServer(logger, model.NewPostgresPromptRepository(pool), newEmbedder(cmd), counter, cmd.String("web-url"), newWebClient(cmd))
 
 	issuer := cmd.String("issuer")
 	baseUrl := cmd.String("url")

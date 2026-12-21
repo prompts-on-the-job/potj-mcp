@@ -23,6 +23,7 @@ import (
 	"promptsonthejob.nl/mcp/internal/logging"
 	"promptsonthejob.nl/mcp/internal/mcpserver"
 	"promptsonthejob.nl/mcp/internal/model"
+	"promptsonthejob.nl/mcp/internal/web"
 )
 
 type promptRepository struct{}
@@ -55,6 +56,8 @@ type testHTTP struct {
 	handler    http.Handler
 	issuer     string
 	signingKey jwk.Key
+	// web is the web platform prompt_create uses.
+	web *webPlatform
 }
 
 func newTestHTTP(t *testing.T) *testHTTP {
@@ -80,12 +83,14 @@ func newTestHTTP(t *testing.T) *testHTTP {
 	t.Cleanup(cancel)
 	validator, err := auth.NewValidator(ctx, issuer.URL, issuer.URL, "gallery")
 	require.NoError(t, err)
-	server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, accesses.NopCounter{}, webURL)
+	platform := newWebPlatform(t)
+	server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, accesses.NopCounter{}, webURL, web.NewClient(platform.url))
 	return &testHTTP{
 		handler: logging.Middleware(validator.Protect("https://example.com/.well-known/oauth-protected-resource",
 			mcpserver.NewHTTPHandler(server))),
 		issuer:     issuer.URL,
 		signingKey: signingKey,
+		web:        platform,
 	}
 }
 
@@ -271,7 +276,7 @@ func TestLocalToolScopes(t *testing.T) {
 		if grant {
 			serverCtx = auth.WithStdioOrganization(auth.WithStdioScopes(ctx), "leiden")
 		}
-		server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, accesses.NopCounter{}, webURL)
+		server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, accesses.NopCounter{}, webURL, nil)
 		serverTransport, clientTransport := mcp.NewInMemoryTransports()
 		serverSession, err := server.Connect(serverCtx, serverTransport, nil)
 		require.NoError(t, err)

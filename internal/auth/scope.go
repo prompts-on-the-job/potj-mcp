@@ -8,16 +8,24 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const ScopePromptRead = "prompt:read"
+const (
+	ScopePromptRead  = "prompt:read"
+	ScopePromptWrite = "prompt:write"
+)
 
-// AllScopes lists the supported OAuth scopes.
-var AllScopes = []string{ScopePromptRead}
+// AllScopes lists the supported OAuth scopes, as the protected resource
+// metadata advertises them.
+var AllScopes = []string{ScopePromptRead, ScopePromptWrite}
+
+// stdioScopes is the grant of the trusted local transport. It is read-only:
+// without a user's token nothing can be created.
+var stdioScopes = []string{ScopePromptRead}
 
 type stdioScopesKey struct{}
 
-// WithStdioScopes grants all supported scopes to the trusted local transport.
+// WithStdioScopes grants the read-only scopes to the trusted local transport.
 func WithStdioScopes(ctx context.Context) context.Context {
-	return context.WithValue(ctx, stdioScopesKey{}, slices.Clone(AllScopes))
+	return context.WithValue(ctx, stdioScopesKey{}, slices.Clone(stdioScopes))
 }
 
 // RequireScope checks the grants on the current request, not at session setup.
