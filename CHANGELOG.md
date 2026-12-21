@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/prompts-on-the-job/potj-mcp/compare/v1.6.0...v1.7.0) (2026-12-21)
+
+
+### Features
+
+* add prompt_create, which saves a draft prompt on the website ([#42](https://github.com/prompts-on-the-job/potj-mcp/issues/42)) ([361c801](https://github.com/prompts-on-the-job/potj-mcp/commit/361c8015675ff467725c3696370e101ef7400a7d))
+
 ## [1.6.0](https://github.com/prompts-on-the-job/potj-mcp/compare/v1.5.0...v1.6.0) (2026-12-17)
 
 
