@@ -10,6 +10,7 @@ import (
 	"promptsonthejob.nl/mcp/internal/accesses"
 	"promptsonthejob.nl/mcp/internal/embeddings"
 	"promptsonthejob.nl/mcp/internal/model"
+	"promptsonthejob.nl/mcp/internal/web"
 )
 
 type Tools struct {
@@ -20,17 +21,23 @@ type Tools struct {
 	counter  accesses.Counter
 	// webURL is the base URL of the web platform, without a trailing slash.
 	webURL string
+	// web is nil without a user token, as for stdio: then there is no
+	// prompt_create.
+	web *web.Client
 }
 
 // NewTools creates the tools. webURL is the base URL of the web platform, used
 // for links to prompts. counter counts the prompts prompt_get returns.
-func NewTools(logger *slog.Logger, promptRepository model.PromptRepository, embedder embeddings.Embedder, counter accesses.Counter, webURL string) *Tools {
+// webClient makes prompts on the web platform for the user of a token; nil
+// leaves out prompt_create.
+func NewTools(logger *slog.Logger, promptRepository model.PromptRepository, embedder embeddings.Embedder, counter accesses.Counter, webURL string, webClient *web.Client) *Tools {
 	return &Tools{
 		logger,
 		promptRepository,
 		embedder,
 		counter,
 		strings.TrimSuffix(webURL, "/"),
+		webClient,
 	}
 }
 
@@ -48,15 +55,20 @@ func Exists(name string) bool {
 		PromptGetTool.Name,
 		CategoryListTool.Name,
 		TagListTool.Name,
+		PromptCreateTool.Name,
 	}, name)
 }
 
-// Register adds all tools to the server. Keep Exists in step with it.
+// Register adds the tools to the server; prompt_create only with a web
+// client. Keep Exists in step with it.
 func (t *Tools) Register(server *mcp.Server) {
 	mcp.AddTool(server, PromptSearchTool, t.PromptSearch)
 	mcp.AddTool(server, PromptGetTool, t.PromptGet)
 	mcp.AddTool(server, CategoryListTool, t.CategoryList)
 	mcp.AddTool(server, TagListTool, t.TagList)
+	if t.web != nil {
+		mcp.AddTool(server, PromptCreateTool, t.PromptCreate)
+	}
 }
 
 // readOnly is the annotation of a tool that only reads prompts. Kik-OS only
@@ -67,5 +79,17 @@ func readOnly() *mcp.ToolAnnotations {
 		ReadOnlyHint:   true,
 		IdempotentHint: true,
 		OpenWorldHint:  &closed,
+	}
+}
+
+// creates is the annotation of a tool that adds something, without changing
+// or removing what is there. Kik-OS asks the user before its model uses it.
+func creates() *mcp.ToolAnnotations {
+	destructive, closed := false, false
+	return &mcp.ToolAnnotations{
+		ReadOnlyHint:    false,
+		DestructiveHint: &destructive,
+		IdempotentHint:  false,
+		OpenWorldHint:   &closed,
 	}
 }

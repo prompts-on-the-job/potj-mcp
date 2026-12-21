@@ -22,7 +22,7 @@ import (
 func TestPromptGetLink(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, accesses.NopCounter{}, webURL)
+	server := mcpserver.NewMCPServer(slog.Default(), promptRepository{}, nil, accesses.NopCounter{}, webURL, nil)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	serverCtx := auth.WithStdioOrganization(auth.WithStdioScopes(ctx), "den-haag")
 	serverSession, err := server.Connect(serverCtx, serverTransport, nil)
@@ -83,7 +83,7 @@ func TestPromptGetCounts(t *testing.T) {
 		defer cancel()
 		var logged syncBuffer
 		c := newCounter(countErr)
-		server := mcpserver.NewMCPServer(slog.New(slog.NewTextHandler(&logged, nil)), countingRepository{}, nil, c, webURL)
+		server := mcpserver.NewMCPServer(slog.New(slog.NewTextHandler(&logged, nil)), countingRepository{}, nil, c, webURL, nil)
 		serverTransport, clientTransport := mcp.NewInMemoryTransports()
 		serverCtx := auth.WithStdioOrganization(auth.WithStdioScopes(ctx), "den-haag")
 		serverSession, err := server.Connect(serverCtx, serverTransport, nil)
