@@ -15,6 +15,9 @@ import (
 
 const value = "s3cr3t-t0ken"
 
+// redacted is what a secret.String shows; the package keeps it to itself.
+const redacted = "[REDACTED]"
+
 func TestExpose(t *testing.T) {
 	require.Equal(t, value, secret.New(value).Expose())
 	require.False(t, secret.New(value).IsEmpty())
@@ -23,11 +26,18 @@ func TestExpose(t *testing.T) {
 	require.True(t, secret.New("").IsEmpty())
 }
 
+func TestIsSet(t *testing.T) {
+	require.True(t, secret.New(value).IsSet())
+	// Set to the empty text: set, but empty.
+	require.True(t, secret.New("").IsSet())
+	require.False(t, secret.String{}.IsSet())
+}
+
 func TestStringers(t *testing.T) {
 	s := secret.New(value)
-	require.Equal(t, secret.Redacted, s.String())
-	require.Equal(t, secret.Redacted, s.GoString())
-	require.Equal(t, secret.Redacted, s.LogValue().String())
+	require.Equal(t, redacted, s.String())
+	require.Equal(t, redacted, s.GoString())
+	require.Equal(t, redacted, s.LogValue().String())
 }
 
 type exported struct {
@@ -46,8 +56,8 @@ func TestFormat(t *testing.T) {
 			require.NotContains(t, formatted, value, "%s of %T", verb, v)
 		}
 	}
-	require.Equal(t, secret.Redacted, fmt.Sprintf("%v", s))
-	require.Equal(t, "{"+secret.Redacted+"}", fmt.Sprintf("%v", exported{s}))
+	require.Equal(t, redacted, fmt.Sprintf("%v", s))
+	require.Equal(t, "{"+redacted+"}", fmt.Sprintf("%v", exported{s}))
 	err := fmt.Errorf("refused %v", s)
 	require.NotContains(t, errors.Unwrap(fmt.Errorf("wrapped: %w", err)).Error(), value)
 }
@@ -62,7 +72,7 @@ func TestLogValue(t *testing.T) {
 		logger.Info("message", slog.Any("map", map[string]any{"token": s}))
 	}
 	require.NotContains(t, output.String(), value)
-	require.Contains(t, output.String(), secret.Redacted)
+	require.Contains(t, output.String(), redacted)
 }
 
 func TestMarshal(t *testing.T) {
@@ -78,7 +88,7 @@ func TestMarshal(t *testing.T) {
 
 	text, err := s.MarshalText()
 	require.NoError(t, err)
-	require.Equal(t, secret.Redacted, string(text))
+	require.Equal(t, redacted, string(text))
 	data, err = xml.Marshal(exported{s})
 	require.NoError(t, err)
 	require.Equal(t, "<exported><Token>[REDACTED]</Token></exported>", string(data))
