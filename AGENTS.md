@@ -199,6 +199,11 @@ With stdio no metrics are collected.
 - Add a new tool to `tools.Exists`, or it is measured as `_OTHER`.
 - `gen_ai.client.operation.duration`: latency and outcome per request to the
   embedding server. With an `error.type` that search only looked at words.
+- `http.client.request.duration`: latency and outcome per request to the web
+  platform (`prompt_create`), with `http.response.status_code` and, for a
+  refusal or failure, `error.type` (the status code, `timeout`, `canceled` or
+  `_OTHER`). Making a prompt asks a model, so its buckets go up to the 90 s
+  timeout.
 - Check metrics in tests with `internal/metrics/metricstest`.
 - The Go runtime metrics have OpenTelemetry names, such as
   `go_goroutine_count`.

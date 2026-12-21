@@ -11,11 +11,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"promptsonthejob.nl/mcp/internal/metrics"
 	"promptsonthejob.nl/mcp/internal/secret"
 )
 
@@ -62,12 +68,24 @@ type Prompt struct {
 type Client struct {
 	promptsURL string
 	http       *http.Client
+	duration   metric.Float64Histogram
+	// The attributes of every measured request: the method and the server,
+	// which come from the configuration, so they have a fixed value.
+	attributes []attribute.KeyValue
 }
 
-// NewClient returns a client for the web platform with the given base URL.
+// NewClient returns a client for the web platform with the given base URL. It
+// creates its instruments, so call it after the global meter provider is set.
 func NewClient(baseURL string) *Client {
+	promptsURL := strings.TrimRight(baseURL, "/") + "/api/prompts/"
 	return &Client{
-		promptsURL: strings.TrimRight(baseURL, "/") + "/api/prompts/",
+		promptsURL: promptsURL,
+		// Making a prompt asks a model for its properties, so it takes
+		// seconds, up to the timeout.
+		duration: metrics.NewDurationHistogram(
+			"http.client.request.duration", "Duration of requests to the web platform.",
+			0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 90),
+		attributes: serverAttributes(promptsURL),
 		http: &http.Client{
 			Timeout: timeout,
 			// A redirect is not an answer of the API, such as a login page.
@@ -92,17 +110,68 @@ type errorAnswer struct {
 	Kinds   []string `json:"kinds"`
 }
 
+// serverAttributes returns the server.address and server.port of rawURL, as
+// OpenTelemetry's HTTP client conventions have them.
+func serverAttributes(rawURL string) []attribute.KeyValue {
+	attributes := []attribute.KeyValue{semconv.HTTPRequestMethodPost}
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Hostname() == "" {
+		return attributes
+	}
+	attributes = append(attributes, semconv.ServerAddress(u.Hostname()))
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	if n, err := strconv.Atoi(port); err == nil {
+		attributes = append(attributes, semconv.ServerPort(n))
+	}
+	return attributes
+}
+
 // CreatePrompt makes a draft prompt for the user whose token this is. Without
 // a title the web platform makes one. A refusal is an *Error; other errors
 // are not meant for the user, but neither contains the token or the prompt.
+//
+// Each call is measured in http.client.request.duration, with the status code
+// of the answer, and an error.type for a refusal (its status code) or a
+// failure.
 func (c *Client) CreatePrompt(ctx context.Context, token secret.String, title, body string) (*Prompt, error) {
+	start := time.Now()
+	prompt, status, err := c.createPrompt(ctx, token, title, body)
+	attributes := append([]attribute.KeyValue{}, c.attributes...)
+	if status != 0 {
+		attributes = append(attributes, semconv.HTTPResponseStatusCode(status))
+	}
+	if errorType := requestErrorType(status, err); errorType != "" {
+		attributes = append(attributes, semconv.ErrorTypeKey.String(errorType))
+	}
+	c.duration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(attributes...))
+	return prompt, err
+}
+
+// requestErrorType is the error.type of a request: the status code of an
+// answer of 400 or more, as OpenTelemetry's HTTP conventions have it, else the
+// kind of error, or "" for a success.
+func requestErrorType(status int, err error) string {
+	switch {
+	case status >= http.StatusBadRequest:
+		return strconv.Itoa(status)
+	case err != nil:
+		return metrics.ErrorType(err)
+	}
+	return ""
+}
+
+// createPrompt also returns the status code of the answer, or 0 without one.
+func (c *Client) createPrompt(ctx context.Context, token secret.String, title, body string) (*Prompt, int, error) {
 	data, err := json.Marshal(createRequest{Body: body, Title: title})
 	if err != nil {
-		return nil, fmt.Errorf("can not encode prompt: %w", err)
+		return nil, 0, fmt.Errorf("can not encode prompt: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.promptsURL, bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -110,28 +179,28 @@ func (c *Client) CreatePrompt(ctx context.Context, token secret.String, title, b
 	req.Header.Set("Authorization", "Bearer "+token.Expose())
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode == http.StatusCreated {
 		var prompt Prompt
 		if err := json.NewDecoder(io.LimitReader(res.Body, maxResponseSize)).Decode(&prompt); err != nil {
-			return nil, fmt.Errorf("invalid answer from web platform: %w", err)
+			return nil, res.StatusCode, fmt.Errorf("invalid answer from web platform: %w", err)
 		}
 		if prompt.ID <= 0 {
-			return nil, errors.New("invalid answer from web platform: no id")
+			return nil, res.StatusCode, errors.New("invalid answer from web platform: no id")
 		}
-		return &prompt, nil
+		return &prompt, res.StatusCode, nil
 	}
 
 	var answer errorAnswer
 	// Not every refusal has a JSON body, such as a 404.
 	_ = json.NewDecoder(io.LimitReader(res.Body, maxResponseSize)).Decode(&answer)
 	if err := refusal(res.StatusCode, answer); err != nil {
-		return nil, err
+		return nil, res.StatusCode, err
 	}
-	return nil, fmt.Errorf("web platform answered %s", res.Status)
+	return nil, res.StatusCode, fmt.Errorf("web platform answered %s", res.Status)
 }
 
 // refusal returns the error for an answer the user can do something about, or

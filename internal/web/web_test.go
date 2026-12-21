@@ -7,11 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"promptsonthejob.nl/mcp/internal/metrics/metricstest"
 	"promptsonthejob.nl/mcp/internal/secret"
 	"promptsonthejob.nl/mcp/internal/web"
 )
@@ -131,4 +133,69 @@ func TestCreatePromptFailed(t *testing.T) {
 	_, err := create(t, client, "")
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), token)
+}
+
+// newMeasured starts a test server answering with handler and returns a
+// client for it, made after the global meter provider was replaced, and the
+// server.address and server.port attributes of its measurements.
+func newMeasured(t *testing.T, handler http.HandlerFunc) (*web.Client, metricstest.Reader, string) {
+	t.Helper()
+	recorded := metricstest.New(t)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	u, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	attributes := "server.address=" + u.Hostname() + ",server.port=" + u.Port()
+	return web.NewClient(server.URL), recorded, attributes
+}
+
+func TestCreatePromptIsMeasured(t *testing.T) {
+	const name = "http.client.request.duration"
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		// The error.type and status code attributes, as metricstest
+		// encodes them.
+		errorType, status string
+	}{
+		{
+			name:    "created",
+			handler: answer(http.StatusCreated, `{"id": 7, "title": "Brief", "status": "draft"}`),
+			status:  "http.response.status_code=201,",
+		},
+		{
+			name:      "refused",
+			handler:   answer(http.StatusUnprocessableEntity, `{"error": "privacy", "kinds": ["name"]}`),
+			errorType: "error.type=422,",
+			status:    "http.response.status_code=422,",
+		},
+		{
+			name:      "invalid answer",
+			handler:   answer(http.StatusCreated, `{"title": "no id"}`),
+			errorType: "error.type=_OTHER,",
+			status:    "http.response.status_code=201,",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, recorded, server := newMeasured(t, tc.handler)
+			_, _ = create(t, client, "")
+			key := tc.errorType + "http.request.method=POST," + tc.status + server
+			require.Equal(t, map[string]int{key: 1}, recorded.Counts(t, name))
+		})
+	}
+
+	t.Run("no answer", func(t *testing.T) {
+		release := make(chan struct{})
+		client, recorded, server := newMeasured(t, func(http.ResponseWriter, *http.Request) {
+			<-release
+		})
+		// Cleanups run last first: the handler returns before the server closes.
+		t.Cleanup(func() { close(release) })
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		_, err := client.CreatePrompt(ctx, secret.New(token), "", body)
+		require.Error(t, err)
+		key := "error.type=timeout,http.request.method=POST," + server
+		require.Equal(t, map[string]int{key: 1}, recorded.Counts(t, name))
+	})
 }
