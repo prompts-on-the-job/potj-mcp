@@ -34,7 +34,7 @@ type PromptSearchOutput struct {
 	NextOffset int      `json:"next_offset,omitempty" jsonschema:"offset to use when retrieving next batch of prompts"`
 }
 
-func (t *Tools) PromptSearch(ctx context.Context, req *mcp.CallToolRequest, input PromptSearchInput) (*mcp.CallToolResult, any, error) {
+func (t *Tools) PromptSearch(ctx context.Context, req *mcp.CallToolRequest, input PromptSearchInput) (*mcp.CallToolResult, *PromptSearchOutput, error) {
 	if err := auth.RequireScope(ctx, req, auth.ScopePromptRead); err != nil {
 		return nil, nil, err
 	}
@@ -83,7 +83,7 @@ func (t *Tools) PromptSearch(ctx context.Context, req *mcp.CallToolRequest, inpu
 			Description: p.Description,
 		})
 	}
-	output := PromptSearchOutput{
+	output := &PromptSearchOutput{
 		Prompts:    outPrompts,
 		HasMore:    more,
 		NextOffset: nextOffset,

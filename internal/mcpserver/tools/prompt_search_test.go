@@ -61,7 +61,7 @@ func TestPromptSearchEmbedding(t *testing.T) {
 			ctx := auth.WithStdioOrganization(auth.WithStdioScopes(context.Background()), "leiden")
 			_, output, err := handler.PromptSearch(ctx, &mcp.CallToolRequest{}, tools.PromptSearchInput{Query: tc.query})
 			require.NoError(t, err)
-			assert.Len(t, output.(tools.PromptSearchOutput).Prompts, 1)
+			assert.Len(t, output.Prompts, 1)
 			if tc.embedder != nil {
 				assert.Equal(t, tc.embedded, tc.embedder.queries)
 			}

@@ -26,7 +26,7 @@ type PromptGetOutput struct {
 	Link         string           `json:"link" jsonschema:"URL of the prompt on the Prompts on the Job website"`
 }
 
-func (t *Tools) PromptGet(ctx context.Context, req *mcp.CallToolRequest, input PromptGetInput) (*mcp.CallToolResult, any, error) {
+func (t *Tools) PromptGet(ctx context.Context, req *mcp.CallToolRequest, input PromptGetInput) (*mcp.CallToolResult, *PromptGetOutput, error) {
 	if err := auth.RequireScope(ctx, req, auth.ScopePromptRead); err != nil {
 		return nil, nil, err
 	}
@@ -47,7 +47,7 @@ func (t *Tools) PromptGet(ctx context.Context, req *mcp.CallToolRequest, input P
 			t.logger.WarnContext(ctx, "can not count access of prompt", "id", id, "error", err)
 		}
 	}(context.WithoutCancel(ctx), prompt.ID)
-	output := PromptGetOutput{
+	output := &PromptGetOutput{
 		ID:           prompt.ID,
 		Title:        prompt.Title,
 		Description:  prompt.Description,

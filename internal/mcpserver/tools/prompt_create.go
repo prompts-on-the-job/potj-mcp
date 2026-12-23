@@ -31,7 +31,7 @@ type PromptCreateOutput struct {
 // PromptCreate has the web platform make the prompt with the token of the
 // user, so it gets the same title, summary, tags and category as on the
 // website. Never log the input: it can contain personal data.
-func (t *Tools) PromptCreate(ctx context.Context, req *mcp.CallToolRequest, input PromptCreateInput) (*mcp.CallToolResult, any, error) {
+func (t *Tools) PromptCreate(ctx context.Context, req *mcp.CallToolRequest, input PromptCreateInput) (*mcp.CallToolResult, *PromptCreateOutput, error) {
 	if err := auth.RequireScope(ctx, req, auth.ScopePromptWrite); err != nil {
 		return nil, nil, err
 	}
@@ -59,7 +59,7 @@ func (t *Tools) PromptCreate(ctx context.Context, req *mcp.CallToolRequest, inpu
 		return nil, nil, errors.New("can not create prompt")
 	}
 	t.logger.InfoContext(ctx, "created prompt", "id", prompt.ID)
-	output := PromptCreateOutput{
+	output := &PromptCreateOutput{
 		ID:       prompt.ID,
 		Title:    prompt.Title,
 		Summary:  prompt.Summary,
