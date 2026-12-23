@@ -12,6 +12,7 @@ workflows:
         - 'amannn/action-semantic-pull-request@v6.1.2'
     '.github/workflows/release-please.yaml':
         - 'actions/checkout@v7.0.1'
+        - 'anchore/sbom-action@v0.24.4'
         - 'docker/build-push-action@v7.4.0'
         - 'docker/login-action@v4.8.0'
         - 'docker/metadata-action@v6.2.0'
@@ -33,6 +34,11 @@ dependencies:
         commit: 'sha1-2252a14e810aa9b85c2d560bd7070c802206ecf6'
         owner_id: 4038316
         repo_id: 220418983
+    'anchore/sbom-action@v0.24.4':
+        ref: 'v0.24.4'
+        commit: 'sha1-dfcb83b97731532d72be422cbc51ee64adb6fd56'
+        owner_id: 16208487
+        repo_id: 399925381
     'davidanson/markdownlint-cli2-action@v25.1.0':
         ref: 'v25.1.0'
         commit: 'sha1-3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7'
