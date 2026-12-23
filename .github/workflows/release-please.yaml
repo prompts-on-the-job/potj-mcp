@@ -27,6 +27,8 @@ jobs:
     needs: release-please
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -60,13 +62,71 @@ jobs:
             type=raw,value=latest
 
       # Only amd64: the deployment target.
-      - name: Build and push the image
+      - id: build
+        name: Build and push the image
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: Containerfile
           platforms: linux/amd64
           push: true
+          sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
+
+  sbom:
+    name: Attach SBOM
+    if: needs.release-please.outputs.release_created == 'true'
+    needs: [release-please, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      # The SBOM in the image has no licenses for Go modules: the scanner of
+      # Buildx can not look them up.
+      - name: Generate the SBOM of the image
+        uses: anchore/sbom-action@v0.24.4
+        env:
+          SYFT_GOLANG_SEARCH_REMOTE_LICENSES: "true"
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/potj-mcp@${{ needs.image.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: image.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      # Syft can not find the version and license of our own module.
+      - name: Add our own version and license
+        env:
+          MODULE: promptsonthejob.nl/mcp
+          LICENSE: EUPL-1.2
+        run: |
+          jq '
+            if [.packages[] | select(.name == env.MODULE)] | length != 1
+            then error("expected one package \(env.MODULE)") end
+            | (.packages[] | select(.name == env.MODULE)) |= (
+                .versionInfo = env.TAG
+                | .licenseDeclared = env.LICENSE
+                | .licenseConcluded = env.LICENSE
+                | (.externalRefs[] | select(.referenceType == "purl") | .referenceLocator)
+                    = "pkg:golang/\(env.MODULE)@\(env.TAG)"
+              )
+          ' image.spdx.json > sbom.spdx.json
+          jq -r '
+            .packages[]
+            | select(.primaryPackagePurpose != "CONTAINER")
+            | select([.licenseDeclared, .licenseConcluded] | all(. == "NOASSERTION" or . == "NONE"))
+            | "::warning::No license found for \(.name) \(.versionInfo)"
+          ' sbom.spdx.json
+
+      - name: Attach the SBOM to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" sbom.spdx.json --clobber --repo "$GITHUB_REPOSITORY"
