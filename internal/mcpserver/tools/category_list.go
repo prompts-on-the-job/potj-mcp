@@ -19,19 +19,19 @@ type CategoryListOutput struct {
 	Categories []Category `json:"categories" jsonschema:"all categories"`
 }
 
-func (t *Tools) CategoryList(ctx context.Context, req *mcp.CallToolRequest, _ CategoryListInput) (*mcp.CallToolResult, any, error) {
+func (t *Tools) CategoryList(ctx context.Context, req *mcp.CallToolRequest, _ CategoryListInput) (*mcp.CallToolResult, CategoryListOutput, error) {
 	if err := auth.RequireScope(ctx, req, auth.ScopePromptRead); err != nil {
-		return nil, nil, err
+		return nil, CategoryListOutput{}, err
 	}
 	organization, err := auth.Organization(ctx, req)
 	if err != nil {
-		return nil, nil, err
+		return nil, CategoryListOutput{}, err
 	}
 
 	categories, err := t.promptRepository.ListCategories(ctx, organization)
 	if err != nil {
 		t.logger.ErrorContext(ctx, "can not list categories", "error", err)
-		return nil, nil, errors.New("can not list categories")
+		return nil, CategoryListOutput{}, errors.New("can not list categories")
 	}
 	// An empty list, not null, if there are none.
 	output := CategoryListOutput{Categories: make([]Category, 0, len(categories))}

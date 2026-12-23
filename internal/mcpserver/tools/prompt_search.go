@@ -34,13 +34,13 @@ type PromptSearchOutput struct {
 	NextOffset int      `json:"next_offset,omitempty" jsonschema:"offset to use when retrieving next batch of prompts"`
 }
 
-func (t *Tools) PromptSearch(ctx context.Context, req *mcp.CallToolRequest, input PromptSearchInput) (*mcp.CallToolResult, any, error) {
+func (t *Tools) PromptSearch(ctx context.Context, req *mcp.CallToolRequest, input PromptSearchInput) (*mcp.CallToolResult, PromptSearchOutput, error) {
 	if err := auth.RequireScope(ctx, req, auth.ScopePromptRead); err != nil {
-		return nil, nil, err
+		return nil, PromptSearchOutput{}, err
 	}
 	organization, err := auth.Organization(ctx, req)
 	if err != nil {
-		return nil, nil, err
+		return nil, PromptSearchOutput{}, err
 	}
 
 	criteria := []model.PromptFilter{model.WithType(input.Type)}
@@ -72,7 +72,7 @@ func (t *Tools) PromptSearch(ctx context.Context, req *mcp.CallToolRequest, inpu
 	prompts, nextOffset, more, err := t.promptRepository.SearchPrompts(ctx, organization, query, criteria...)
 	if err != nil {
 		t.logger.ErrorContext(ctx, "can not search prompts", "error", err)
-		return nil, nil, errors.New("can not search prompts")
+		return nil, PromptSearchOutput{}, errors.New("can not search prompts")
 	}
 
 	outPrompts := make([]Prompt, 0, len(prompts))
