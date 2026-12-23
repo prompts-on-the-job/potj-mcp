@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.8.0](https://github.com/prompts-on-the-job/potj-mcp/compare/v1.7.0...v1.8.0) (2026-12-23)
+
+
+### Features
+
+* attach an SBOM to releases ([#47](https://github.com/prompts-on-the-job/potj-mcp/issues/47)) ([64f35d3](https://github.com/prompts-on-the-job/potj-mcp/commit/64f35d338f3728d95f2891384aa7cb7d17f51622))
+
+
+### Bug Fixes
+
+* include output schemas in the tool list ([#45](https://github.com/prompts-on-the-job/potj-mcp/issues/45)) ([2ce6e99](https://github.com/prompts-on-the-job/potj-mcp/commit/2ce6e99f5f9056508d494f1e23af203d2723f1f4))
+
 ## [1.7.0](https://github.com/prompts-on-the-job/potj-mcp/compare/v1.6.0...v1.7.0) (2026-12-21)
 
 
