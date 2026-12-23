@@ -19,22 +19,22 @@ type TagListOutput struct {
 	Tags []Tag `json:"tags" jsonschema:"all tags"`
 }
 
-func (t *Tools) TagList(ctx context.Context, req *mcp.CallToolRequest, _ TagListInput) (*mcp.CallToolResult, TagListOutput, error) {
+func (t *Tools) TagList(ctx context.Context, req *mcp.CallToolRequest, _ TagListInput) (*mcp.CallToolResult, *TagListOutput, error) {
 	if err := auth.RequireScope(ctx, req, auth.ScopePromptRead); err != nil {
-		return nil, TagListOutput{}, err
+		return nil, nil, err
 	}
 	organization, err := auth.Organization(ctx, req)
 	if err != nil {
-		return nil, TagListOutput{}, err
+		return nil, nil, err
 	}
 
 	tags, err := t.promptRepository.ListTags(ctx, organization)
 	if err != nil {
 		t.logger.ErrorContext(ctx, "can not list tags", "error", err)
-		return nil, TagListOutput{}, errors.New("can not list tags")
+		return nil, nil, errors.New("can not list tags")
 	}
 	// An empty list, not null, if there are none.
-	output := TagListOutput{Tags: make([]Tag, 0, len(tags))}
+	output := &TagListOutput{Tags: make([]Tag, 0, len(tags))}
 	for _, tag := range tags {
 		output.Tags = append(output.Tags, Tag(tag))
 	}

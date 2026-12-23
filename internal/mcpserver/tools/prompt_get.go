@@ -26,28 +26,28 @@ type PromptGetOutput struct {
 	Link         string           `json:"link" jsonschema:"URL of the prompt on the Prompts on the Job website"`
 }
 
-func (t *Tools) PromptGet(ctx context.Context, req *mcp.CallToolRequest, input PromptGetInput) (*mcp.CallToolResult, PromptGetOutput, error) {
+func (t *Tools) PromptGet(ctx context.Context, req *mcp.CallToolRequest, input PromptGetInput) (*mcp.CallToolResult, *PromptGetOutput, error) {
 	if err := auth.RequireScope(ctx, req, auth.ScopePromptRead); err != nil {
-		return nil, PromptGetOutput{}, err
+		return nil, nil, err
 	}
 	organization, err := auth.Organization(ctx, req)
 	if err != nil {
-		return nil, PromptGetOutput{}, err
+		return nil, nil, err
 	}
 
 	prompt, err := t.promptRepository.GetPromptByID(ctx, organization, input.Id)
 	if errors.Is(err, model.ErrNotFound) {
-		return nil, PromptGetOutput{}, errors.New("prompt not found")
+		return nil, nil, errors.New("prompt not found")
 	} else if err != nil {
 		t.logger.ErrorContext(ctx, "can not get prompt", "id", input.Id, "error", err)
-		return nil, PromptGetOutput{}, errors.New("can not get prompt")
+		return nil, nil, errors.New("can not get prompt")
 	}
 	go func(ctx context.Context, id int) {
 		if err := t.counter.Count(ctx, id); err != nil {
 			t.logger.WarnContext(ctx, "can not count access of prompt", "id", id, "error", err)
 		}
 	}(context.WithoutCancel(ctx), prompt.ID)
-	output := PromptGetOutput{
+	output := &PromptGetOutput{
 		ID:           prompt.ID,
 		Title:        prompt.Title,
 		Description:  prompt.Description,

@@ -31,35 +31,35 @@ type PromptCreateOutput struct {
 // PromptCreate has the web platform make the prompt with the token of the
 // user, so it gets the same title, summary, tags and category as on the
 // website. Never log the input: it can contain personal data.
-func (t *Tools) PromptCreate(ctx context.Context, req *mcp.CallToolRequest, input PromptCreateInput) (*mcp.CallToolResult, PromptCreateOutput, error) {
+func (t *Tools) PromptCreate(ctx context.Context, req *mcp.CallToolRequest, input PromptCreateInput) (*mcp.CallToolResult, *PromptCreateOutput, error) {
 	if err := auth.RequireScope(ctx, req, auth.ScopePromptWrite); err != nil {
-		return nil, PromptCreateOutput{}, err
+		return nil, nil, err
 	}
 	// Register only adds this tool with a web client, which stdio does not
 	// have. Stdio has no token either.
 	token, ok := auth.BearerToken(req)
 	if !ok || t.web == nil {
-		return nil, PromptCreateOutput{}, errors.New("creating prompts needs a signed-in user")
+		return nil, nil, errors.New("creating prompts needs a signed-in user")
 	}
 	organization, err := auth.Organization(ctx, req)
 	if err != nil {
-		return nil, PromptCreateOutput{}, err
+		return nil, nil, err
 	}
 	if err := checkPromptCreateInput(input); err != nil {
-		return nil, PromptCreateOutput{}, err
+		return nil, nil, err
 	}
 
 	prompt, err := t.web.CreatePrompt(ctx, token, input.Title, input.Body)
 	var refusal *web.Error
 	if errors.As(err, &refusal) {
 		t.logger.InfoContext(ctx, "web platform refused prompt", "status", refusal.Status)
-		return nil, PromptCreateOutput{}, refusal
+		return nil, nil, refusal
 	} else if err != nil {
 		t.logger.ErrorContext(ctx, "can not create prompt", "error", err)
-		return nil, PromptCreateOutput{}, errors.New("can not create prompt")
+		return nil, nil, errors.New("can not create prompt")
 	}
 	t.logger.InfoContext(ctx, "created prompt", "id", prompt.ID)
-	output := PromptCreateOutput{
+	output := &PromptCreateOutput{
 		ID:       prompt.ID,
 		Title:    prompt.Title,
 		Summary:  prompt.Summary,
