@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.1](https://github.com/prompts-on-the-job/potj-mcp/compare/v1.8.0...v1.8.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* ask agents for a title only if the user gave or approved it ([#48](https://github.com/prompts-on-the-job/potj-mcp/issues/48)) ([9166632](https://github.com/prompts-on-the-job/potj-mcp/commit/9166632217d5dd2364697beb6aaca06a05ef8d63))
+
 ## [1.8.0](https://github.com/prompts-on-the-job/potj-mcp/compare/v1.7.0...v1.8.0) (2026-12-23)
 
 
