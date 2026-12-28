@@ -15,7 +15,7 @@ import (
 
 type PromptCreateInput struct {
 	Body  string `json:"body" jsonschema:"the text of the prompt. Use placeholders such as [person] instead of personal data: a prompt with personal data is refused"`
-	Title string `json:"title,omitempty" jsonschema:"title of the prompt, at most 200 characters. Leave it out to have the website make one"`
+	Title string `json:"title,omitempty" jsonschema:"title of the prompt, at most 200 characters. Only give a title the user gave or approved. Otherwise leave it out: the website then makes one"`
 }
 
 type PromptCreateOutput struct {
